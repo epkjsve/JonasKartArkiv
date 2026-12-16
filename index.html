@@ -1,30 +1,420 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="sv">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Jonas Svensson – Orienteringskarta (SI: 9050409)</title>
-    <meta
-      name="description"
-      content="Interaktiv orienteringskarta och loppstatistik för Jonas Svensson (SI: 9050409) med markörklustring, filter samt direktlänkar till Eventor och Livelox."
-    />
-    <meta property="og:title" content="Jonas Svensson – Orienteringskarta (SI: 9050409)" />
-    <meta
-      property="og:description"
-      content="Interaktiv orienteringskarta och loppstatistik för Jonas Svensson (SI: 9050409)."
-    />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-orange-100 selection:text-orange-900">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Orienteringsarkiv – Familjen Svensson</title>
+  
+  <!-- Leaflet & MarkerCluster CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
 
+  <style>
+    :root {
+      --primary: #ea580c;
+      --secondary: #0f172a;
+      --surface: #ffffff;
+      --text: #1e293b;
+      --border: #e2e8f0;
+      --accent: #8b5cf6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: #f8fafc; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    header {
+      background: var(--secondary);
+      color: white;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      z-index: 1000;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+    }
+    
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.05rem; }
+    .o-flag { width: 18px; height: 18px; background: linear-gradient(135deg, #fff 50%, var(--primary) 50%); border: 1.5px solid #fff; border-radius: 3px; }
+
+    .runner-picker {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+    .runner-picker label { font-size: 0.8rem; color: #cbd5e1; }
+    .runner-picker select {
+      background: white;
+      color: var(--secondary);
+      border: none;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .btn { background: #2563eb; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.82rem; font-weight: 600; }
+    .btn:hover { opacity: 0.9; }
+    .btn-import { background: #16a34a; }
+
+    .dashboard {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 10px;
+      z-index: 999;
+    }
+    .stat-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 6px;
+      text-align: center;
+    }
+    .stat-card .val { font-size: 1.15rem; font-weight: 700; color: var(--primary); }
+    .stat-card .lbl { font-size: 0.7rem; color: #64748b; text-transform: uppercase; font-weight: 600; }
+
+    .filter-bar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      z-index: 998;
+    }
+    .filter-bar input, .filter-bar select {
+      flex: 1 1 140px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      outline: none;
+    }
+
+    #map { flex: 1; width: 100%; z-index: 1; }
+
+    .race-popup { font-size: 13px; line-height: 1.4; min-width: 230px; }
+    .race-popup h4 { font-size: 0.95rem; color: var(--secondary); margin-bottom: 4px; }
+    .race-popup .sub { color: #64748b; font-size: 0.8rem; margin-bottom: 8px; }
+    
+    .runner-result-badge {
+      background: #f1f5f9;
+      border-left: 3px solid var(--primary);
+      padding: 6px 8px;
+      border-radius: 4px;
+      margin-bottom: 6px;
+    }
+    .runner-result-badge.alt {
+      border-left-color: var(--accent);
+    }
+    
+    .popup-actions { display: flex; gap: 8px; margin-top: 8px; }
+    .popup-actions a {
+      flex: 1; text-align: center; padding: 6px 0; border-radius: 4px; text-decoration: none; font-size: 0.78rem; font-weight: 700; color: white !important;
+    }
+    .btn-ev { background: #0284c7; }
+    .btn-lv { background: #ea580c; }
+
+    .custom-marker {
+      width: 20px; height: 20px;
+      background: linear-gradient(135deg, #ffffff 50%, #ea580c 50%);
+      border: 2px solid #000;
+      border-radius: 4px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <div class="o-flag"></div>
+      <span>Orienteringsarkiv</span>
+    </div>
+
+    <!-- Löparväljare -->
+    <div class="runner-picker">
+      <label for="runnerSelect">👤 Löpare:</label>
+      <select id="runnerSelect">
+        <option value="ALL">Hela familjen (Alla)</option>
+      </select>
+    </div>
+
+    <div class="header-actions">
+      <input type="file" id="fileInput" accept=".json" style="display: none;">
+      <button class="btn btn-import" onclick="document.getElementById('fileInput').click()">📂 Importera lopp (.json)</button>
+    </div>
+  </header>
+
+  <!-- Dashboard -->
+  <div class="dashboard">
+    <div class="stat-card">
+      <div class="val" id="statTotal">0</div>
+      <div class="lbl">Antal lopp</div>
+    </div>
+    <div class="stat-card">
+      <div class="val" id="statPodiums">0</div>
+      <div class="lbl">Pallplatser (1-3)</div>
+    </div>
+    <div class="stat-card">
+      <div class="val" id="statSeasons">0</div>
+      <div class="lbl">Säsonger</div>
+    </div>
+  </div>
+
+  <!-- Sök & Filter -->
+  <div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Sök loppnamn...">
+    <select id="organizerSelect"><option value="ALL">Alla arrangörer</option></select>
+    <select id="yearSelect"><option value="ALL">Alla år</option></select>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- Leaflet & MarkerCluster JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+  <script>
+    const StorageService = {
+      KEY: 'family_orienteering_archive_v2',
+      save(races) { localStorage.setItem(this.KEY, JSON.stringify(races)); },
+      load() { const raw = localStorage.getItem(this.KEY); return raw ? JSON.parse(raw) : []; }
+    };
+
+    let allRaces = StorageService.load();
+
+    // Hitta alla unika löpare i filerna
+    function getAvailableRunners(races) {
+      const runnerMap = new Map();
+      races.forEach(race => {
+        (race.results || []).forEach(res => {
+          if (res.siCard) {
+            runnerMap.set(res.siCard, res.runnerName || `SI: ${res.siCard}`);
+          }
+        });
+      });
+      return Array.from(runnerMap.entries()).map(([siCard, name]) => ({ siCard, name }));
+    }
+
+    // Beräkna statistik beroende på vald löpare
+    function calculateStats(races, selectedRunnerSi) {
+      let podiums = 0;
+      const seasons = new Set();
+      let matchCount = 0;
+
+      races.forEach(r => {
+        const matchingResults = (r.results || []).filter(res => 
+          selectedRunnerSi === "ALL" || res.siCard === parseInt(selectedRunnerSi, 10)
+        );
+
+        if (matchingResults.length > 0) {
+          matchCount++;
+          matchingResults.forEach(res => {
+            if (res.position && res.position >= 1 && res.position <= 3) podiums++;
+          });
+          const year = r.date?.substring(0, 4);
+          if (year && year.length === 4) seasons.add(year);
+        }
+      });
+
+      return { totalRaces: matchCount, podiums, seasonsCount: seasons.size };
+    }
+
+    // Kartlager
+    const esriTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18, attribution: 'Kartdata &copy; Esri Topo'
+    });
+    const esriStreet = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18, attribution: 'Kartdata &copy; Esri Street'
+    });
+    const esriSatellit = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18, attribution: 'Satellitbilder &copy; Esri'
+    });
+
+    const map = L.map('map', { center: [62.0, 15.0], zoom: 5, layers: [esriTopo] });
+
+    L.control.layers({
+      "🌲 Terrängkarta": esriTopo,
+      "🗺️ Standardkarta": esriStreet,
+      "🛰️ Satellit": esriSatellit
+    }).addTo(map);
+
+    const clusterGroup = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 40 }).addTo(map);
+
+    const customIcon = L.divIcon({
+      className: 'custom-marker', iconSize: [20, 20], iconAnchor: [10, 10], popupAnchor: [0, -12]
+    });
+
+    function updateRunnersDropdown() {
+      const runners = getAvailableRunners(allRaces);
+      const sel = document.getElementById('runnerSelect');
+      const currentVal = sel.value;
+
+      sel.innerHTML = '<option value="ALL">Hela familjen (Båda)</option>';
+      runners.forEach(r => {
+        sel.innerHTML += `<option value="${r.siCard}">${r.name} (${r.siCard})</option>`;
+      });
+
+      if (runners.some(r => r.siCard.toString() === currentVal)) {
+        sel.value = currentVal;
+      }
+    }
+
+    function populateFilterDropdowns() {
+      const organizers = [...new Set(allRaces.map(r => r.organizer).filter(Boolean))].sort();
+      const years = [...new Set(allRaces.map(r => r.date?.substring(0, 4)).filter(y => y && y.length === 4))].sort().reverse();
+
+      const orgSel = document.getElementById('organizerSelect');
+      orgSel.innerHTML = '<option value="ALL">Alla arrangörer</option>';
+      organizers.forEach(o => orgSel.innerHTML += `<option value="${o}">${o}</option>`);
+
+      const yrSel = document.getElementById('yearSelect');
+      yrSel.innerHTML = '<option value="ALL">Alla år</option>';
+      years.forEach(y => yrSel.innerHTML += `<option value="${y}">${y}</option>`);
+    }
+
+    function renderMap() {
+      clusterGroup.clearLayers();
+
+      const selectedRunner = document.getElementById('runnerSelect').value;
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+      const organizer = document.getElementById('organizerSelect').value;
+      const year = document.getElementById('yearSelect').value;
+
+      // Uppdatera dashboard
+      const stats = calculateStats(allRaces, selectedRunner);
+      document.getElementById('statTotal').innerText = stats.totalRaces;
+      document.getElementById('statPodiums').innerText = stats.podiums;
+      document.getElementById('statSeasons').innerText = stats.seasonsCount;
+
+      const bounds = [];
+
+      allRaces.forEach(race => {
+        // Kolla om vald löpare deltagit i loppet
+        const matchingResults = (race.results || []).filter(res => 
+          selectedRunner === "ALL" || res.siCard === parseInt(selectedRunner, 10)
+        );
+
+        if (matchingResults.length === 0) return; // Hoppa över om inte sprungen av vald person
+
+        // Vanliga filter
+        const matchName = !query || race.name.toLowerCase().includes(query);
+        const matchOrg = organizer === 'ALL' || race.organizer === organizer;
+        const matchYear = year === 'ALL' || race.date?.startsWith(year);
+
+        if (!matchName || !matchOrg || !matchYear) return;
+
+        // Bygg resultatbrickor för loppet
+        let resultsHtml = '';
+        matchingResults.forEach((res, idx) => {
+          resultsHtml += `
+            <div class="runner-result-badge ${idx > 0 ? 'alt' : ''}">
+              <strong>${res.runnerName || 'Löpare'}:</strong> Placering <b>${res.position || '-'}</b> (${res.class || '-'})<br>
+              Tid: <b>${res.time || '-'}</b>
+            </div>
+          `;
+        });
+
+        const eventorUrl = `https://eventor.orientering.se/Events/Show/${race.eventorEventId}`;
+        let liveloxBtn = '';
+        if (race.liveloxUrl) {
+          liveloxBtn = `<a href="${race.liveloxUrl}" target="_blank" rel="noopener noreferrer" class="btn-lv">🗺️ Livelox</a>`;
+        }
+
+        const html = `
+          <div class="race-popup">
+            <h4>${race.name}</h4>
+            <div class="sub">📅 ${race.date || '-'} | 🌲 ${race.organizer}</div>
+            ${resultsHtml}
+            <div class="popup-actions">
+              <a href="${eventorUrl}" target="_blank" rel="noopener noreferrer" class="btn-ev">📊 Eventor</a>
+              ${liveloxBtn}
+            </div>
+          </div>
+        `;
+
+        if (race.location && race.location.lat) {
+          const marker = L.marker([race.location.lat, race.location.lng], { icon: customIcon }).bindPopup(html);
+          clusterGroup.addLayer(marker);
+          bounds.push([race.location.lat, race.location.lng]);
+        }
+      });
+
+      if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
+      }
+    }
+
+    // Event listeners
+    document.getElementById('runnerSelect').addEventListener('change', renderMap);
+    document.getElementById('searchInput').addEventListener('input', renderMap);
+    document.getElementById('organizerSelect').addEventListener('change', renderMap);
+    document.getElementById('yearSelect').addEventListener('change', renderMap);
+
+    // Smart filimport (slår ihop flera personers filer utan att skriva över)
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        try {
+          const imported = JSON.parse(event.target.result);
+          
+          // Slå ihop med befintliga lopp
+          const raceMap = new Map();
+          allRaces.forEach(r => raceMap.set(r.id, r));
+
+          imported.forEach(newRace => {
+            if (raceMap.has(newRace.id)) {
+              // Loppet finns redan! Slå ihop resultaten så båda familjemedlemmarna syns i samma lopp
+              const existing = raceMap.get(newRace.id);
+              const existingSiCards = new Set((existing.results || []).map(r => r.siCard));
+
+              (newRace.results || []).forEach(newRes => {
+                if (!existingSiCards.has(newRes.siCard)) {
+                  existing.results.push(newRes);
+                }
+              });
+
+              if (!existing.liveloxUrl && newRace.liveloxUrl) existing.liveloxUrl = newRace.liveloxUrl;
+            } else {
+              raceMap.set(newRace.id, newRace);
+            }
+          });
+
+          allRaces = Array.from(raceMap.values()).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+          StorageService.save(allRaces);
+
+          updateRunnersDropdown();
+          populateFilterDropdowns();
+          renderMap();
+          alert(`🎉 Loppen har lästs in och sparats! Totalt finns nu ${allRaces.length} lopp i arkivet.`);
+        } catch (err) {
+          alert('Fel vid import: ' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Starta upp
+    if (allRaces.length > 0) {
+      updateRunnersDropdown();
+      populateFilterDropdowns();
+      renderMap();
+    }
+  </script>
+</body>
+</html>
