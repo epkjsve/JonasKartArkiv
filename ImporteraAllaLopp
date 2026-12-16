@@ -1,5 +1,5 @@
-(async function masterExtractAllStages() {
-  console.log("🚀 Startar hämtning av Jonas Svenssons lopp (med fullt etapp-stöd)...");
+(async function extractPerfectOrienteeringArchive() {
+  console.log("🚀 Startar komplett extrahering med perfekt etapp-matchning...");
 
   // 1. Hämta alla år från dropdown
   const btn = document.querySelector('[data-dropdown="#yearDropdown"], .dropDownButton');
@@ -37,85 +37,6 @@
 
   console.log(`📅 Går igenom ${finalTargets.length} säsonger...`);
 
-  // 2. Extrahera lopp & etapper från tabellen
-  function parseRacesFromHtml(html, seasonYear) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const links = Array.from(doc.querySelectorAll("a[href*='/Events/Show/'], a[href*='eventId=']"));
-    const foundRaces = [];
-
-    links.forEach(link => {
-      const href = link.getAttribute("href") || "";
-      const match = href.match(/Show\/(\d+)/) || href.match(/eventId=(\d+)/);
-      if (!match) return;
-
-      const eventId = parseInt(match[1], 10);
-      const raceName = link.textContent.trim();
-      if (!raceName || raceName.length < 2) return;
-
-      const row = link.closest("tr");
-      let date = `${seasonYear}-01-01`;
-      let organizer = "Okänd arrangör";
-      let className = "H40";
-      let resultText = "Fullföljt";
-
-      if (row) {
-        const cells = Array.from(row.querySelectorAll("td, th")).map(c => c.textContent.trim());
-        const foundDate = cells.find(c => /^\d{4}-\d{2}-\d{2}$/.test(c));
-        if (foundDate) date = foundDate;
-
-        const orgCandidate = cells.find(c => /OK|SK|IF|IK|SoIK|FK|Frisksport/i.test(c) && c !== raceName);
-        if (orgCandidate) organizer = orgCandidate;
-
-        const classCandidate = cells.find(c => /^[HD]\d+|Öppen|Inskolning|Kavle|Svår|Lätt/i.test(c));
-        if (classCandidate) className = classCandidate;
-
-        const resCandidate = cells.find(c => /\d+:\d{2}/.test(c) || /^\d+$/.test(c));
-        if (resCandidate) resultText = resCandidate;
-      }
-
-      // Skapa ett unikt ID baserat på BÅDE eventId och loppnamn (så etapper inte krockar!)
-      foundRaces.push({
-        id: `eventor-${eventId}-${raceName.replace(/\s+/g, '_')}`,
-        name: raceName,
-        date: date,
-        organizer: organizer,
-        eventorEventId: eventId,
-        results: [{
-          runnerName: "Jonas Svensson",
-          siCard: 9050409,
-          class: className,
-          position: parseInt(resultText) || 1,
-          time: resultText.includes(":") ? resultText : "-"
-        }]
-      });
-    });
-
-    return foundRaces;
-  }
-
-  // Samla alla lopp (med unik nyckel: ID + Namn + Datum)
-  const allRacesMap = new Map();
-  for (let i = 0; i < finalTargets.length; i++) {
-    const target = finalTargets[i];
-    try {
-      const res = await fetch(target.url);
-      if (res.ok) {
-        const races = parseRacesFromHtml(await res.text(), target.year);
-        races.forEach(r => {
-          const uniqueKey = `${r.eventorEventId}_${r.name}_${r.date}`;
-          if (!allRacesMap.has(uniqueKey)) {
-            allRacesMap.set(uniqueKey, r);
-          }
-        });
-      }
-    } catch (e) {}
-    await new Promise(r => setTimeout(r, 60));
-  }
-
-  const allRaces = Array.from(allRacesMap.values());
-  console.log(`🎉 Totalt ${allRaces.length} lopp och etapper identifierade.`);
-  console.log(`📍 Hämtar koordinater och unika Livelox-länkar...`);
-
   function findSwedishCoords(text) {
     if (!text) return null;
     const lats = text.match(/(?:5[5-9]|6\d)\.\d{3,}/g);
@@ -123,63 +44,169 @@
     return (lats && lngs) ? { lat: parseFloat(lats[0]), lng: parseFloat(lngs[0]) } : null;
   }
 
-  const completeRaces = [];
-  let lastKnownCoords = { lat: 57.7089, lng: 11.9746 }; // Göteborg som reserv
+  // 2. Extrahera grundlopp från tabellerna
+  const baseRacesMap = new Map();
 
-  for (let i = 0; i < allRaces.length; i++) {
-    const race = allRaces[i];
-    const year = parseInt(race.date?.substring(0, 4) || "0", 10);
-
-    // 1. Koordinater
+  for (let i = 0; i < finalTargets.length; i++) {
+    const target = finalTargets[i];
     try {
-      const posRes = await fetch(`/Events/ShowEventCenterPosition?eventId=${race.eventorEventId}`);
-      let coords = findSwedishCoords(posRes.url);
-      if (!coords && posRes.ok) coords = findSwedishCoords(await posRes.text());
-      
-      if (coords) {
-        race.location = coords;
-        lastKnownCoords = coords;
-      } else {
-        // Reserv för framtida lopp (t.ex. O-Ringen etapper som ännu saknar färdig arena)
-        race.location = { 
-          lat: lastKnownCoords.lat + (Math.random() - 0.5) * 0.05, 
-          lng: lastKnownCoords.lng + (Math.random() - 0.5) * 0.05 
-        };
-      }
-    } catch (e) {
-      race.location = lastKnownCoords;
-    }
+      const res = await fetch(target.url);
+      if (res.ok) {
+        const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+        const links = Array.from(doc.querySelectorAll("a[href*='/Events/Show/'], a[href*='eventId=']"));
 
-    // 2. Livelox-länk
-    if (year >= 2015) {
-      try {
-        const showRes = await fetch(`/Events/Show/${race.eventorEventId}`);
-        if (showRes.ok) {
-          const doc = new DOMParser().parseFromString(await showRes.text(), "text/html");
-          const links = Array.from(doc.querySelectorAll("a"));
+        links.forEach(link => {
+          const href = link.getAttribute("href") || "";
+          const match = href.match(/Show\/(\d+)/) || href.match(/eventId=(\d+)/);
+          if (!match) return;
 
-          const specificLvLink = links.find(a => {
-            const h = a.getAttribute("href") || "";
-            if (h === "/Home/RedirectToLivelox" || h === "https://eventor.orientering.se/Home/RedirectToLivelox" || h === "https://www.livelox.com" || h === "https://www.livelox.com/") {
-              return false;
-            }
-            return (h.includes("livelox.com/Events/Show/") && /\d+/.test(h)) ||
-                   (h.includes("livelox.com/Viewer/")) ||
-                   (h.includes("RedirectToLivelox") && h.includes("?"));
+          const eventId = parseInt(match[1], 10);
+          const raceName = link.textContent.trim();
+          if (!raceName || raceName.length < 2 || baseRacesMap.has(eventId)) return;
+
+          const row = link.closest("tr");
+          let date = `${target.year}-01-01`;
+          let organizer = "Okänd arrangör";
+          let className = "H40";
+          let resultText = "Fullföljt";
+
+          if (row) {
+            const cells = Array.from(row.querySelectorAll("td, th")).map(c => c.textContent.trim());
+            const foundDate = cells.find(c => /^\d{4}-\d{2}-\d{2}$/.test(c));
+            if (foundDate) date = foundDate;
+
+            const orgCandidate = cells.find(c => /OK|SK|IF|IK|SoIK|FK|Frisksport/i.test(c) && c !== raceName);
+            if (orgCandidate) organizer = orgCandidate;
+
+            const classCandidate = cells.find(c => /^[HD]\d+|Öppen|Inskolning|Kavle|Svår|Lätt/i.test(c));
+            if (classCandidate) className = classCandidate;
+
+            const resCandidate = cells.find(c => /\d+:\d{2}/.test(c) || /^\d+$/.test(c));
+            if (resCandidate) resultText = resCandidate;
+          }
+
+          baseRacesMap.set(eventId, {
+            eventorEventId: eventId,
+            name: raceName,
+            date: date,
+            organizer: organizer,
+            className: className,
+            resultText: resultText
           });
+        });
+      }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 60));
+  }
 
-          if (specificLvLink) {
-            let cleanUrl = specificLvLink.getAttribute("href");
-            if (cleanUrl.startsWith("/")) cleanUrl = "https://eventor.orientering.se" + cleanUrl;
-            race.liveloxUrl = cleanUrl;
+  const baseRaces = Array.from(baseRacesMap.values());
+  console.log(`🎉 Identifierade ${baseRaces.length} unika arrangemang.`);
+  console.log(`📍 Hämtar nu arenor och Livelox-länkar (separerar flerdagars-etapper automatiskt)...`);
+
+  const completeRaces = [];
+
+  for (let i = 0; i < baseRaces.length; i++) {
+    const base = baseRaces[i];
+
+    try {
+      const showRes = await fetch(`/Events/Show/${base.eventorEventId}`);
+      if (showRes.ok) {
+        const doc = new DOMParser().parseFromString(await showRes.text(), "text/html");
+
+        // Hitta alla specifika samlingsplats-länkar
+        const centerLinks = Array.from(doc.querySelectorAll("a[href*='ShowEventCenterPosition']"));
+        
+        // Hitta alla specifika Livelox-länkar (filtrera bort menylänken)
+        const liveloxLinks = Array.from(doc.querySelectorAll("a")).filter(a => {
+          const h = a.getAttribute("href") || "";
+          return (h.includes("RedirectToLivelox?redirectUrl=/Events/Show/") || 
+                  (h.includes("livelox.com/Events/Show/") && /\d+/.test(h)));
+        });
+
+        // FALL A: Flerdagarstävling (t.ex. O-Ringen med 5 etapper, Havs-OL med 2-3 osv.)
+        if (centerLinks.length > 1) {
+          console.log(`🌲 ${base.name} är ett flerdagslopp med ${centerLinks.length} etapper!`);
+
+          for (let s = 0; s < centerLinks.length; s++) {
+            const cLink = centerLinks[s];
+            const lvLink = liveloxLinks[s];
+            const stageNum = s + 1;
+
+            // Hämta koordinaterna för den specifika etappens arena
+            let stageCoords = null;
+            try {
+              const posRes = await fetch(cLink.href);
+              stageCoords = findSwedishCoords(posRes.url) || findSwedishCoords(await posRes.text());
+            } catch (e) {}
+
+            // Livelox-länk för etappen
+            let lvUrl = null;
+            if (lvLink) {
+              const rawHref = lvLink.getAttribute("href");
+              lvUrl = rawHref.startsWith("/") ? "https://eventor.orientering.se" + rawHref : rawHref;
+            }
+
+            if (stageCoords) {
+              completeRaces.push({
+                id: `eventor-${base.eventorEventId}-e${stageNum}`,
+                name: `${base.name} – Etapp ${stageNum}`,
+                date: base.date,
+                organizer: base.organizer,
+                eventorEventId: base.eventorEventId,
+                liveloxUrl: lvUrl,
+                location: stageCoords,
+                results: [{
+                  runnerName: "Jonas Svensson",
+                  siCard: 9050409,
+                  class: base.className,
+                  position: parseInt(base.resultText) || 1,
+                  time: base.resultText.includes(":") ? base.resultText : "-"
+                }]
+              });
+
+              console.log(`   ↳ [Etapp ${stageNum}] Arena: OK | Livelox: ${lvUrl ? "JA" : "NEJ"}`);
+            }
+          }
+        } 
+        // FALL B: Vanlig 1-dagstävling
+        else {
+          let coords = null;
+          try {
+            const targetPosUrl = centerLinks[0] ? centerLinks[0].href : `/Events/ShowEventCenterPosition?eventId=${base.eventorEventId}`;
+            const posRes = await fetch(targetPosUrl);
+            coords = findSwedishCoords(posRes.url) || findSwedishCoords(await posRes.text());
+          } catch (e) {}
+
+          let lvUrl = null;
+          if (liveloxLinks[0]) {
+            const rawHref = liveloxLinks[0].getAttribute("href");
+            lvUrl = rawHref.startsWith("/") ? "https://eventor.orientering.se" + rawHref : rawHref;
+          }
+
+          if (coords) {
+            completeRaces.push({
+              id: `eventor-${base.eventorEventId}`,
+              name: base.name,
+              date: base.date,
+              organizer: base.organizer,
+              eventorEventId: base.eventorEventId,
+              liveloxUrl: lvUrl,
+              location: coords,
+              results: [{
+                runnerName: "Jonas Svensson",
+                siCard: 9050409,
+                class: base.className,
+                position: parseInt(base.resultText) || 1,
+                time: base.resultText.includes(":") ? base.resultText : "-"
+              }]
+            });
+            console.log(`[${i + 1}/${baseRaces.length}] ✅ ${base.name} (Livelox: ${lvUrl ? "JA" : "NEJ"})`);
           }
         }
-      } catch (e) {}
+      }
+    } catch (err) {
+      console.error(`Fel vid ${base.name}:`, err);
     }
-
-    // Vi sparar loppet oavsett vad, så att INGA etapper raderas!
-    completeRaces.push(race);
-    console.log(`[${i + 1}/${allRaces.length}] ✅ ${race.name} (Livelox: ${race.liveloxUrl ? "JA" : "NEJ"})`);
 
     await new Promise(r => setTimeout(r, 80));
   }
@@ -188,9 +215,9 @@
   window.jonasData = completeRaces;
 
   const downloadBtn = document.createElement("button");
-  downloadBtn.innerText = `⬇️ Ladda ner jonas_alla_lopp.json (${completeRaces.length} lopp)`;
+  downloadBtn.innerText = `⬇️ Ladda ner jonas_alla_lopp.json (${completeRaces.length} lopp & etapper)`;
   downloadBtn.style.cssText = "position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:999999; background:#16a34a; color:white; font-size:18px; font-weight:bold; padding:15px 30px; border:3px solid white; border-radius:10px; cursor:pointer; box-shadow:0 4px 15px rgba(0,0,0,0.4);";
-  
+
   function triggerDownload() {
     const blob = new Blob([JSON.stringify(window.jonasData, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -205,5 +232,5 @@
   document.body.appendChild(downloadBtn);
 
   triggerDownload();
-  alert(`Färdigt! ${completeRaces.length} lopp och etapper sparade.`);
+  alert(`Färdigt! ${completeRaces.length} lopp och separata etapper har sparats.`);
 })();
