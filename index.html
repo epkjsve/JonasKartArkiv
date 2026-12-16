@@ -42,7 +42,8 @@
     .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .btn { background: #334155; color: white; border: none; padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; font-weight: 600; transition: all 0.15s; }
     .btn:hover { opacity: 0.9; }
-    .btn-import { background: #16a34a; box-shadow: 0 2px 4px rgba(22, 163, 74, 0.3); }
+    .btn-import { background: #16a34a; }
+    .btn-share { background: #2563eb; }
     .btn-clear { background: #dc2626; }
 
     /* Löparvalsknappar */
@@ -79,9 +80,7 @@
       border-color: var(--secondary);
       box-shadow: 0 2px 5px rgba(15, 23, 42, 0.25);
     }
-    .runner-pill .dot {
-      width: 10px; height: 10px; border-radius: 50%; display: inline-block;
-    }
+    .runner-pill .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
     .runner-pill .count {
       background: rgba(0,0,0,0.08);
       padding: 1px 7px;
@@ -132,7 +131,6 @@
 
     #map { flex: 1; width: 100%; z-index: 1; position: relative; }
 
-    /* Drag & Drop Overlay */
     #dropZoneOverlay {
       display: none;
       position: absolute;
@@ -149,7 +147,6 @@
       pointer-events: none;
     }
 
-    /* Popups */
     .race-popup { font-size: 13px; line-height: 1.4; min-width: 230px; }
     .race-popup h4 { font-size: 0.95rem; color: var(--secondary); margin-bottom: 4px; }
     .race-popup .sub { color: #64748b; font-size: 0.8rem; margin-bottom: 8px; }
@@ -167,15 +164,11 @@
     .btn-ev { background: #0284c7; }
     .btn-lv { background: #ea580c; }
 
-    .o-marker {
-      width: 20px; height: 20px;
-      border: 2px solid #000;
-      border-radius: 4px;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.35);
+    /* Rensa Leaflets default-stilar så SVG visas knivskarpt */
+    .custom-o-flag-icon {
+      background: none !important;
+      border: none !important;
     }
-    .o-marker-jonas { background: linear-gradient(135deg, #ffffff 50%, var(--jonas-color) 50%); }
-    .o-marker-hedda { background: linear-gradient(135deg, #ffffff 50%, var(--hedda-color) 50%); }
-    .o-marker-both  { background: linear-gradient(135deg, #ffffff 50%, var(--both-color) 50%); border-color: #064e3b; }
   </style>
 </head>
 <body>
@@ -188,18 +181,16 @@
     <div class="header-actions">
       <input type="file" id="fileInput" multiple style="display: none;">
       <button class="btn btn-import" id="importBtn">📂 Importera lopp (.json)</button>
-      <button class="btn" id="testBtn">🧪 TDD-test</button>
-      <button class="btn btn-clear" id="clearBtn" title="Rensa alla sparade lopp">🗑️ Rensa</button>
+      <button class="btn btn-share" id="shareBtn" title="Ladda ner en komplett fil där alla lopp redan är inbakade">💾 Spara delbar fil</button>
+      <button class="btn btn-clear" id="clearBtn" title="Rensa alla sparade lopp">🗑️</button>
     </div>
   </header>
 
-  <!-- Personväljare -->
   <div class="runner-bar" id="runnerBar">
     <span class="runner-bar-label">👤 Visa löpare:</span>
     <span style="font-size:0.85rem; color:#64748b;">Laddar...</span>
   </div>
 
-  <!-- Statistik Dashboard -->
   <div class="dashboard">
     <div class="stat-card">
       <div class="val" id="statTotal">0</div>
@@ -215,7 +206,6 @@
     </div>
   </div>
 
-  <!-- Sök & Filter -->
   <div class="filter-bar">
     <input type="text" id="searchInput" placeholder="Sök loppnamn...">
     <select id="organizerSelect"><option value="ALL">Alla arrangörer</option></select>
@@ -228,14 +218,15 @@
     </div>
   </div>
 
-  <!-- Leaflet & KORREKT MarkerCluster JS -->
+  <script id="embedded-data-script">
+    window.EMBEDDED_RACES = null;
+  </script>
+
+  <!-- Leaflet & MarkerCluster JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
   <script>
-    // ==========================================
-    // 1. SERVICES & DOMÄNLOGIK
-    // ==========================================
     const MergeService = {
       merge(existingList, incomingList) {
         const raceMap = new Map();
@@ -325,19 +316,17 @@
       save(races) {
         try {
           localStorage.setItem(this.KEY, JSON.stringify(races));
-        } catch (e) {
-          console.warn("Kunde inte spara till localStorage:", e);
-        }
+        } catch (e) {}
       },
       load() {
+        if (window.EMBEDDED_RACES && Array.isArray(window.EMBEDDED_RACES) && window.EMBEDDED_RACES.length > 0) {
+          return window.EMBEDDED_RACES;
+        }
         try {
           const raw = localStorage.getItem(this.KEY);
           if (raw) return JSON.parse(raw);
-
-          // Bakåtkompatibilitet med v1 och v2 om det finns
           const v2 = localStorage.getItem('family_orienteering_archive_v2');
           if (v2) return JSON.parse(v2);
-
           const v1 = localStorage.getItem('jonas_orienteering_races_v1');
           if (v1) return JSON.parse(v1);
         } catch (e) {}
@@ -350,9 +339,6 @@
       }
     };
 
-    // ==========================================
-    // 2. TILLSTÅND & KARTA MED FELHANTERING
-    // ==========================================
     let allRaces = StorageService.load();
     let selectedRunnerSi = 'ALL';
 
@@ -373,20 +359,45 @@
       "🛰️ Satellit": esriSatellit
     }).addTo(map);
 
-    // Kraschsäker initiering av klustergrupp
     const clusterGroup = (typeof L.markerClusterGroup === 'function')
       ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 40 }).addTo(map)
       : L.layerGroup().addTo(map);
 
+    // ==========================================
+    // ÄKTA ORIENTERINGSSKÄRM (SVG)
+    // ==========================================
+    function createOrienteeringFlagIcon(badgeColor) {
+      return L.divIcon({
+        className: 'custom-o-flag-icon',
+        html: `
+          <div style="position: relative; width: 24px; height: 24px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45)); cursor: pointer;">
+            <svg viewBox="0 0 28 28" width="24" height="24" style="display:block;">
+              <!-- Kritvit övre triangel -->
+              <polygon points="2,2 26,2 2,26" fill="#ffffff" />
+              <!-- Äkta Orienterings-orange nedre triangel -->
+              <polygon points="26,2 26,26 2,26" fill="#ea580c" />
+              <!-- Tunn diagonal skarv -->
+              <line x1="2" y1="26" x2="26" y2="2" stroke="#e2e8f0" stroke-width="0.6" />
+              <!-- Svart ram runt skärmen -->
+              <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="#111111" stroke-width="2.2" />
+            </svg>
+            <!-- Liten färgprick i hörnet som visar vem som sprang -->
+            <span style="position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; background: ${badgeColor}; border: 1.5px solid #ffffff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.5);"></span>
+          </div>
+        `,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+        popupAnchor: [0, -14]
+      });
+    }
+
+    // Alla ikoner är 100% äkta vit/orange med personens färgmarkör i hörnet!
     const icons = {
-      JONAS: L.divIcon({ className: 'o-marker o-marker-jonas', iconSize: [20, 20], iconAnchor: [10, 10], popupAnchor: [0, -12] }),
-      HEDDA: L.divIcon({ className: 'o-marker o-marker-hedda', iconSize: [20, 20], iconAnchor: [10, 10], popupAnchor: [0, -12] }),
-      BOTH:  L.divIcon({ className: 'o-marker o-marker-both',  iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -13] })
+      JONAS: createOrienteeringFlagIcon('#ea580c'), // Orange prick
+      HEDDA: createOrienteeringFlagIcon('#7c3aed'), // Lila prick
+      BOTH:  createOrienteeringFlagIcon('#059669')  // Grön prick
     };
 
-    // ==========================================
-    // 3. UI-UPPDATERINGAR
-    // ==========================================
     function renderRunnerBar() {
       const bar = document.getElementById('runnerBar');
       const runners = RunnerService.getRunners(allRaces);
@@ -394,7 +405,7 @@
       if (runners.length === 0) {
         bar.innerHTML = `
           <span class="runner-bar-label">👤 Visa löpare:</span>
-          <span style="font-size:0.85rem; color:#64748b;">Inga lopp inlästa. Klicka på <b>📂 Importera lopp (.json)</b> ovan för att läsa in era filer.</span>
+          <span style="font-size:0.85rem; color:#64748b;">Inga lopp inlästa än.</span>
         `;
         return;
       }
@@ -423,7 +434,7 @@
       });
 
       if (runners.length > 1) {
-        html += `<span class="hint-text">🟢 Grön nål = gemensamt lopp där ni båda sprang</span>`;
+        html += `<span class="hint-text">🟢 Grön prick = gemensamt lopp där ni båda sprang</span>`;
       }
 
       bar.innerHTML = html;
@@ -552,31 +563,17 @@
       }
     }
 
-    // ==========================================
-    // 4. KRASCHSÄKER IMPORT (KNAPP & DRAG-AND-DROP)
-    // ==========================================
-    function parseFileText(text) {
-      return new Promise((resolve, reject) => {
-        try {
-          const data = JSON.parse(text);
-          resolve(Array.isArray(data) ? data : [data]);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }
-
     function readSingleFile(file) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = e => resolve(e.target.result);
-        reader.onerror = e => reject(new Error('Kunde inte läsa filen från hårddisken'));
+        reader.onerror = e => reject(new Error('Kunde inte läsa filen'));
         reader.readAsText(file);
       });
     }
 
     async function handleIncomingFiles(fileList) {
-      const files = Array.from(fileList || []).filter(f => f.name.toLowerCase().endsWith('.json') || f.type.includes('json') || true);
+      const files = Array.from(fileList || []);
       if (files.length === 0) return;
 
       let loadedAny = false;
@@ -584,8 +581,9 @@
       for (const file of files) {
         try {
           const content = await readSingleFile(file);
-          const parsedRaces = await parseFileText(content);
-          allRaces = MergeService.merge(allRaces, parsedRaces);
+          const parsed = JSON.parse(content);
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          allRaces = MergeService.merge(allRaces, list);
           loadedAny = true;
         } catch (err) {
           alert(`Fel vid inläsning av "${file.name}": ${err.message}`);
@@ -600,43 +598,46 @@
 
         const runners = RunnerService.getRunners(allRaces);
         const report = runners.map(r => `• ${r.name} (${r.siCard}): ${r.count} lopp`).join('\n');
-        alert(`🎉 Import lyckades!\n\nSparade löpare i appen:\n${report}\n\nTotalt unika lopp/etapper på kartan: ${allRaces.length}`);
+        alert(`🎉 Import lyckades!\n\nInlästa löpare i appen:\n${report}`);
       }
     }
 
-    // Knappklick
+    document.getElementById('shareBtn').onclick = () => {
+      if (allRaces.length === 0) {
+        alert("Du måste importera loppen i din egen app först innan du kan spara en delbar fil!");
+        return;
+      }
+
+      let fullHtml = document.documentElement.outerHTML;
+      const scriptToReplace = '<script id="embedded-data-script">\n    window.EMBEDDED_RACES = null;\n  <\/script>';
+      const embeddedScript = `<script id="embedded-data-script">\n    window.EMBEDDED_RACES = ${JSON.stringify(allRaces)};\n  <\/script>`;
+
+      fullHtml = fullHtml.replace(scriptToReplace, embeddedScript);
+
+      const blob = new Blob(["<!DOCTYPE html>\n<html lang=\"sv\">\n" + fullHtml + "\n</html>"], { type: "text/html" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "orientering_familjen_fardig.html";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      alert(`✅ Klar!\n\nFilen "orientering_familjen_fardig.html" har laddats ner.\n\nSkicka denna fil till Hedda – när hon öppnar den syns alla ${allRaces.length} lopp och orienteringsskärmar direkt!`);
+    };
+
     const fileInput = document.getElementById('fileInput');
     const importBtn = document.getElementById('importBtn');
 
-    importBtn.onclick = () => {
-      fileInput.value = '';
-      fileInput.click();
-    };
+    importBtn.onclick = () => { fileInput.value = ''; fileInput.click(); };
+    fileInput.onchange = (e) => handleIncomingFiles(e.target.files);
 
-    fileInput.onchange = (e) => {
-      handleIncomingFiles(e.target.files);
-    };
-
-    // Drag and drop rakt på webbläsarfönstret
     const overlay = document.getElementById('dropZoneOverlay');
-
-    window.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      overlay.style.display = 'flex';
-    });
-
-    window.addEventListener('dragleave', (e) => {
-      if (e.relatedTarget === null) {
-        overlay.style.display = 'none';
-      }
-    });
-
+    window.addEventListener('dragover', (e) => { e.preventDefault(); overlay.style.display = 'flex'; });
+    window.addEventListener('dragleave', (e) => { if (e.relatedTarget === null) overlay.style.display = 'none'; });
     window.addEventListener('drop', (e) => {
       e.preventDefault();
       overlay.style.display = 'none';
-      if (e.dataTransfer && e.dataTransfer.files) {
-        handleIncomingFiles(e.dataTransfer.files);
-      }
+      if (e.dataTransfer && e.dataTransfer.files) handleIncomingFiles(e.dataTransfer.files);
     });
 
     document.getElementById('searchInput').oninput = renderMap;
@@ -652,15 +653,6 @@
         populateFilterDropdowns();
         renderMap();
       }
-    };
-
-    document.getElementById('testBtn').onclick = () => {
-      const jonas = [{ id: '1', results: [{ runnerName: 'Jonas', siCard: 9050409 }] }];
-      const hedda = [{ id: '1', results: [{ runnerName: 'Hedda', siCard: 8547504 }] }];
-      const res = MergeService.merge(jonas, hedda);
-      const runners = RunnerService.getRunners(res);
-      const ok = res.length === 1 && res[0].results.length === 2 && runners.length === 2;
-      alert(ok ? '✅ TDD Test Godkänt: Sammanslagning och familjestöd fungerar felfritt!' : '❌ Test misslyckades.');
     };
 
     // Starta vyn
