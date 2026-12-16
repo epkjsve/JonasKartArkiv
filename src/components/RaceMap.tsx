@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { Maximize2, Upload } from 'lucide-react';
 import type { OrienteeringRace } from '../types/race';
+import { createRaceDivIcon } from '../utils/markerIcons';
 import { formatPositionLabel, isPodiumPosition } from '../utils/raceParser';
 
 interface RaceMapProps {
@@ -17,30 +18,6 @@ interface RaceMapProps {
 
 const SWEDEN_CENTER: L.LatLngExpression = [60.1282, 15.6435];
 const SWEDEN_DEFAULT_ZOOM = 5;
-
-function createRacePinIcon(race: OrienteeringRace): L.DivIcon {
-  const podium = isPodiumPosition(race.position);
-  const fill = podium ? '#d97706' : '#ea580c';
-  const stroke = '#ffffff';
-  const innerBadge = podium
-    ? `<text x="14" y="15.5" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">${race.position}</text>`
-    : `<polygon points="14,7.5 19.5,17 8.5,17" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round" />`;
-
-  return L.divIcon({
-    className: 'orienteering-marker-icon',
-    html: `
-      <div class="orienteering-pin" title="${race.name.replace(/"/g, '&quot;')}">
-        <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M14 1C7.37258 1 2 6.37258 2 13C2 21.25 14 34.5 14 34.5C14 34.5 26 21.25 26 13C26 6.37258 20.6274 1 14 1Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
-          ${innerBadge}
-        </svg>
-      </div>
-    `,
-    iconSize: [28, 36],
-    iconAnchor: [14, 35],
-    popupAnchor: [0, -32],
-  });
-}
 
 function buildPopupElement(race: OrienteeringRace): HTMLElement {
   const container = document.createElement('div');
@@ -280,7 +257,7 @@ export const RaceMap: React.FC<RaceMapProps> = ({
 
     for (const race of races) {
       const marker = L.marker([race.lat, race.lng], {
-        icon: createRacePinIcon(race),
+        icon: createRaceDivIcon(race),
       });
 
       marker.bindPopup(() => buildPopupElement(race), {
@@ -299,10 +276,11 @@ export const RaceMap: React.FC<RaceMapProps> = ({
     }
 
     clusterGroup.addLayers(markers);
-
     const bounds = L.latLngBounds(latLngs);
     boundsRef.current = bounds;
-    map.fitBounds(bounds, { padding: [48, 48], maxZoom: 13 });
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: 13 });
+    }
   }, [races]);
 
   // Focus & open popup when a race is selected from sidebar
