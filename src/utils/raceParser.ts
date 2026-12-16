@@ -222,6 +222,13 @@ function normalizeRace(raw: unknown, index: number): OrienteeringRace | null {
   const { date, year } = extractDateAndYear(raw);
   const organiser = extractOrganiser(raw);
 
+  const nestedResult = Array.isArray(raw.results)
+    ? (raw.results.find(
+        (item) => isRecord(item) && String(item.siCard ?? '') === '9050409'
+      ) ?? raw.results.find(isRecord))
+    : undefined;
+  const resObj = isRecord(nestedResult) ? nestedResult : undefined;
+
   const className =
     asString(
       raw.className ??
@@ -229,19 +236,45 @@ function normalizeRace(raw: unknown, index: number): OrienteeringRace | null {
         raw.klass ??
         raw.category ??
         raw.ClassName ??
-        raw.eventClass
+        raw.eventClass ??
+        resObj?.className ??
+        resObj?.class ??
+        resObj?.klass ??
+        resObj?.category
     ) || '–';
 
   const rawPositionValue =
-    raw.position ?? raw.place ?? raw.placering ?? raw.resultPosition ?? raw.rank ?? raw.Position;
+    raw.position ??
+    raw.place ??
+    raw.placering ??
+    raw.resultPosition ??
+    raw.rank ??
+    raw.Position ??
+    resObj?.position ??
+    resObj?.place ??
+    resObj?.placering ??
+    resObj?.rank;
   const rawResultValue =
-    raw.result ?? raw.resultat ?? raw.resultStatus ?? raw.status ?? raw.Result;
+    raw.result ??
+    raw.resultat ??
+    raw.resultStatus ??
+    raw.status ??
+    raw.Result ??
+    resObj?.result ??
+    resObj?.resultat ??
+    resObj?.status;
 
   const position =
     parsePositionNumber(rawPositionValue) ?? parsePositionNumber(rawResultValue);
 
   const competitorsRaw = parseCoordinate(
-    raw.competitorsCount ?? raw.starters ?? raw.started ?? raw.antalStartande ?? raw.totalCompetitors
+    raw.competitorsCount ??
+      raw.starters ??
+      raw.started ??
+      raw.antalStartande ??
+      raw.totalCompetitors ??
+      resObj?.competitorsCount ??
+      resObj?.starters
   );
   const competitorsCount =
     competitorsRaw !== null && competitorsRaw > 0 ? Math.trunc(competitorsRaw) : null;
@@ -259,9 +292,20 @@ function normalizeRace(raw: unknown, index: number): OrienteeringRace | null {
     resultDisplay = '–';
   }
 
-  const time =
-    asString(raw.time ?? raw.tid ?? raw.runningTime ?? raw.resultTime ?? raw.Time) || '–';
-  const timeBehind = asString(raw.timeBehind ?? raw.efter ?? raw.diff ?? raw.TimeDiff);
+  const rawTimeStr = asString(
+    raw.time ??
+      raw.tid ??
+      raw.runningTime ??
+      raw.resultTime ??
+      raw.Time ??
+      resObj?.time ??
+      resObj?.tid ??
+      resObj?.runningTime
+  );
+  const time = rawTimeStr && rawTimeStr !== '-' ? rawTimeStr : '–';
+  const timeBehind = asString(
+    raw.timeBehind ?? raw.efter ?? raw.diff ?? raw.TimeDiff ?? resObj?.timeBehind ?? resObj?.efter
+  );
 
   let eventorEventId = asString(
     raw.eventorEventId ?? raw.eventorId ?? raw.eventId ?? raw.eventor_event_id ?? raw.EventorEventId
