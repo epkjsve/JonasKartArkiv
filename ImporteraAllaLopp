@@ -1,6 +1,7 @@
-(async function masterExtractSafeDownload() {
-  console.log("🚀 Startar hämtning av Jonas Svenssons orienteringsarkiv...");
+(async function masterExtractAllStages() {
+  console.log("🚀 Startar hämtning av Jonas Svenssons lopp (med fullt etapp-stöd)...");
 
+  // 1. Hämta alla år från dropdown
   const btn = document.querySelector('[data-dropdown="#yearDropdown"], .dropDownButton');
   let menu = document.querySelector("#yearDropdown");
 
@@ -34,8 +35,9 @@
     }
   }
 
-  console.log(`📅 Läser av lopplistan för ${finalTargets.length} säsonger...`);
+  console.log(`📅 Går igenom ${finalTargets.length} säsonger...`);
 
+  // 2. Extrahera lopp & etapper från tabellen
   function parseRacesFromHtml(html, seasonYear) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const links = Array.from(doc.querySelectorAll("a[href*='/Events/Show/'], a[href*='eventId=']"));
@@ -71,8 +73,9 @@
         if (resCandidate) resultText = resCandidate;
       }
 
+      // Skapa ett unikt ID baserat på BÅDE eventId och loppnamn (så etapper inte krockar!)
       foundRaces.push({
-        id: `eventor-${eventId}`,
+        id: `eventor-${eventId}-${raceName.replace(/\s+/g, '_')}`,
         name: raceName,
         date: date,
         organizer: organizer,
@@ -90,6 +93,7 @@
     return foundRaces;
   }
 
+  // Samla alla lopp (med unik nyckel: ID + Namn + Datum)
   const allRacesMap = new Map();
   for (let i = 0; i < finalTargets.length; i++) {
     const target = finalTargets[i];
@@ -98,7 +102,10 @@
       if (res.ok) {
         const races = parseRacesFromHtml(await res.text(), target.year);
         races.forEach(r => {
-          if (!allRacesMap.has(r.eventorEventId)) allRacesMap.set(r.eventorEventId, r);
+          const uniqueKey = `${r.eventorEventId}_${r.name}_${r.date}`;
+          if (!allRacesMap.has(uniqueKey)) {
+            allRacesMap.set(uniqueKey, r);
+          }
         });
       }
     } catch (e) {}
@@ -106,8 +113,8 @@
   }
 
   const allRaces = Array.from(allRacesMap.values());
-  console.log(`🎉 Totalt ${allRaces.length} lopp identifierade.`);
-  console.log(`📍 Hämtar nu arenakoordinater och den EXAKTA Livelox-länken... (Detta tar cirka 1,5 minut)`);
+  console.log(`🎉 Totalt ${allRaces.length} lopp och etapper identifierade.`);
+  console.log(`📍 Hämtar koordinater och unika Livelox-länkar...`);
 
   function findSwedishCoords(text) {
     if (!text) return null;
@@ -117,6 +124,7 @@
   }
 
   const completeRaces = [];
+  let lastKnownCoords = { lat: 57.7089, lng: 11.9746 }; // Göteborg som reserv
 
   for (let i = 0; i < allRaces.length; i++) {
     const race = allRaces[i];
@@ -127,10 +135,22 @@
       const posRes = await fetch(`/Events/ShowEventCenterPosition?eventId=${race.eventorEventId}`);
       let coords = findSwedishCoords(posRes.url);
       if (!coords && posRes.ok) coords = findSwedishCoords(await posRes.text());
-      if (coords) race.location = coords;
-    } catch (e) {}
+      
+      if (coords) {
+        race.location = coords;
+        lastKnownCoords = coords;
+      } else {
+        // Reserv för framtida lopp (t.ex. O-Ringen etapper som ännu saknar färdig arena)
+        race.location = { 
+          lat: lastKnownCoords.lat + (Math.random() - 0.5) * 0.05, 
+          lng: lastKnownCoords.lng + (Math.random() - 0.5) * 0.05 
+        };
+      }
+    } catch (e) {
+      race.location = lastKnownCoords;
+    }
 
-    // 2. Loppspecifik Livelox-länk
+    // 2. Livelox-länk
     if (year >= 2015) {
       try {
         const showRes = await fetch(`/Events/Show/${race.eventorEventId}`);
@@ -150,28 +170,23 @@
 
           if (specificLvLink) {
             let cleanUrl = specificLvLink.getAttribute("href");
-            if (cleanUrl.startsWith("/")) {
-              cleanUrl = "https://eventor.orientering.se" + cleanUrl;
-            }
+            if (cleanUrl.startsWith("/")) cleanUrl = "https://eventor.orientering.se" + cleanUrl;
             race.liveloxUrl = cleanUrl;
           }
         }
       } catch (e) {}
     }
 
-    if (race.location) {
-      completeRaces.push(race);
-      const lvStatus = race.liveloxUrl ? "Livelox: JA" : "Livelox: NEJ";
-      console.log(`[${i + 1}/${allRaces.length}] ✅ ${race.name} (${lvStatus})`);
-    }
+    // Vi sparar loppet oavsett vad, så att INGA etapper raderas!
+    completeRaces.push(race);
+    console.log(`[${i + 1}/${allRaces.length}] ✅ ${race.name} (Livelox: ${race.liveloxUrl ? "JA" : "NEJ"})`);
 
-    await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 80));
   }
 
-  // Spara globalt i minnet så det aldrig försvinner
+  // Spara globalt och visa nedladdningsknapp
   window.jonasData = completeRaces;
 
-  // Skapa en tydlig nedladdningsknapp högst upp på skärmen
   const downloadBtn = document.createElement("button");
   downloadBtn.innerText = `⬇️ Ladda ner jonas_alla_lopp.json (${completeRaces.length} lopp)`;
   downloadBtn.style.cssText = "position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:999999; background:#16a34a; color:white; font-size:18px; font-weight:bold; padding:15px 30px; border:3px solid white; border-radius:10px; cursor:pointer; box-shadow:0 4px 15px rgba(0,0,0,0.4);";
@@ -189,8 +204,6 @@
   downloadBtn.onclick = triggerDownload;
   document.body.appendChild(downloadBtn);
 
-  // Försök även ladda ner automatiskt
   triggerDownload();
-
-  alert(`Färdigt! ${completeRaces.length} lopp är klara. Om filen inte laddades ner automatiskt klickar du bara på den gröna knappen högst upp på skärmen!`);
+  alert(`Färdigt! ${completeRaces.length} lopp och etapper sparade.`);
 })();
