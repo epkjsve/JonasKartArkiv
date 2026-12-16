@@ -149,8 +149,8 @@
                   liveloxUrl: lvUrl,
                   location: stageCoords,
                   results: [{
-                    runnerName: "Jonas Svensson",
-                    siCard: 9050409,
+                    runnerName: "Hedda Rosengren Svensson",
+                    siCard: 8547504,
                     class: base.className,
                     position: parseInt(base.resultText) || 1,
                     time: base.resultText.includes(":") ? base.resultText : "-"
