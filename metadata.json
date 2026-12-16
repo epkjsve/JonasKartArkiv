@@ -1,0 +1,6 @@
+{
+  "name": "Jonas Svensson – Orienteringskarta",
+  "description": "Interaktiv Leaflet-karta och loppstatistik för orienteraren Jonas Svensson (SI: 9050409) med markörklustring, filter samt länkar till Eventor och Livelox.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
